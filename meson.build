@@ -1,0 +1,16 @@
+project('amipicolibc', 'c')
+
+picolibc_proj = subproject('picolibc', default_options: [ 'multilib=false',
+                                               'freestanding=true',
+                                               'picocrt=false',
+                                               'single-thread=true',
+                                               'initfini-array=false',
+                                               'thread-local-storage=false',
+                                               'enable-malloc=false',
+                                               'semihost=false'])
+picolibc_dep = picolibc_proj.get_variable('picolibc_dep')
+
+elf2hunk_proj = subproject('elf2hunk')
+elf2hunk = elf2hunk_proj.get_variable('elf2hunk')
+
+subdir('helloworld')
