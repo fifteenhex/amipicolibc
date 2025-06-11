@@ -295,7 +295,7 @@ static unsigned int alignedLen(unsigned int len)
 static void eh_fixup(struct elfheader *eh)
 {
     /* Endian swaps */
-    if (eh->type == 256) {
+    if (eh->ident[EI_DATA] == ELFDATA2MSB) {
         must_swap = 1;
         eh->type = ntohs(eh->type);
         eh->machine = ntohs(eh->machine);
