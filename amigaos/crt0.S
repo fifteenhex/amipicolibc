@@ -1,8 +1,5 @@
 /*
- * AmigaOS process entry.  dos.library's RunCommand/CLI jumps at the
- * first byte of the first hunk with:
- *   d0 = command line length,  a0 = command line pointer
- * and a plain rts (d0 = return code) ends the process.
+ * AmigaOS entry: d0 = cmdline len, a0 = cmdline; rts returns d0.
  */
     .text
     .globl  _start

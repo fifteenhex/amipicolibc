@@ -1,9 +1,7 @@
 /*
- * Minimal AmigaOS back end for picolibc's tinystdio: stdout/stderr
- * through dos.library Write() on the process's Output() handle.
- *
- * Library calls are made through their LVOs directly so no vendor
- * headers or link libraries are needed.
+ * AmigaOS back end for picolibc: stdio via dos.library, launchable
+ * from the CLI and Workbench.  Library calls go through LVOs, so no
+ * vendor headers or link libraries.
  */
 #include <stdio.h>
 #include <string.h>
@@ -13,23 +11,32 @@ typedef long BPTR;
 static void *sysbase;
 static void *dosbase;
 static BPTR out_fh;
+static BPTR con_fh;        /* CON: window under Workbench */
+static void *wb_msg;       /* WBStartup msg to reply */
 
 #define SYSBASE (*(void **)4)
+
+/* struct Process offsets */
+#define PR_MSGPORT_OFS  92
+#define PR_CLI_OFS      172
 
 /* exec.library */
 #define LVO_OpenLibrary   (-552)
 #define LVO_CloseLibrary  (-414)
+#define LVO_FindTask      (-294)
+#define LVO_WaitPort      (-384)
+#define LVO_GetMsg        (-372)
+#define LVO_ReplyMsg      (-378)
+#define LVO_Forbid        (-132)
 /* dos.library */
 #define LVO_Output        (-60)
 #define LVO_Input         (-54)
 #define LVO_Write         (-48)
 #define LVO_Read          (-42)
+#define LVO_Open          (-30)
+#define LVO_Close         (-36)
+#define MODE_OLDFILE      1005
 
-/*
- * Register-argument library call helpers.  Each names the registers
- * the AmigaOS ABI assigns for that call and clobbers per the ABI
- * (d0/d1/a0/a1 are scratch).
- */
 static void *OpenLibrary(const char *name, unsigned version)
 {
     register void *base __asm__("a6") = sysbase;
@@ -81,6 +88,89 @@ static long Write(BPTR fh, const void *buf, long len)
     return ret;
 }
 
+static void *FindTask(const char *name)
+{
+    register void *base __asm__("a6") = sysbase;
+    register const char *n __asm__("a1") = name;
+    register void *ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(n)
+                     : "i"(LVO_FindTask), "r"(base)
+                     : "d1", "a0", "cc", "memory");
+    return ret;
+}
+
+static void WaitPort(void *port)
+{
+    register void *base __asm__("a6") = sysbase;
+    register void *p __asm__("a0") = port;
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "+r"(p)
+                     : "i"(LVO_WaitPort), "r"(base)
+                     : "d0", "d1", "a1", "cc", "memory");
+}
+
+static void *GetMsg(void *port)
+{
+    register void *base __asm__("a6") = sysbase;
+    register void *p __asm__("a0") = port;
+    register void *ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(p)
+                     : "i"(LVO_GetMsg), "r"(base)
+                     : "d1", "a1", "cc", "memory");
+    return ret;
+}
+
+static void ReplyMsg(void *msg)
+{
+    register void *base __asm__("a6") = sysbase;
+    register void *m __asm__("a1") = msg;
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "+r"(m)
+                     : "i"(LVO_ReplyMsg), "r"(base)
+                     : "d0", "d1", "a0", "cc", "memory");
+}
+
+static void Forbid(void)
+{
+    register void *base __asm__("a6") = sysbase;
+
+    __asm__ volatile("jsr %c0(%%a6)"
+                     :
+                     : "i"(LVO_Forbid), "r"(base)
+                     : "d0", "d1", "a0", "a1", "cc", "memory");
+}
+
+static BPTR Open(const char *name, long mode)
+{
+    register void *base __asm__("a6") = dosbase;
+    register const char *n __asm__("d1") = name;
+    register long m __asm__("d2") = mode;
+    register BPTR ret __asm__("d0");
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "=r"(ret)
+                     : "i"(LVO_Open), "r"(base), "r"(n), "r"(m)
+                     : "a0", "a1", "cc", "memory");
+    return ret;
+}
+
+static void Close(BPTR fh)
+{
+    register void *base __asm__("a6") = dosbase;
+    register BPTR f __asm__("d1") = fh;
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "+r"(f)
+                     : "i"(LVO_Close), "r"(base)
+                     : "d0", "a0", "a1", "cc", "memory");
+}
+
 /* picolibc tinystdio hook */
 static int amigaos_putc(char c, FILE *file)
 {
@@ -101,16 +191,39 @@ int main(int argc, char **argv);
 long _amigaos_start(long cmdlen, char *cmdline)
 {
     static char *argv1[2] = { "prog", 0 };
+    char *proc;
     long ret;
 
     (void)cmdlen; (void)cmdline;
     sysbase = SYSBASE;
+
+    /* Workbench start: no CLI, collect the WBStartup message. */
+    proc = FindTask(0);
+    if (*(long *)(proc + PR_CLI_OFS) == 0) {
+        WaitPort(proc + PR_MSGPORT_OFS);
+        wb_msg = GetMsg(proc + PR_MSGPORT_OFS);
+    }
+
     dosbase = OpenLibrary("dos.library", 36);
     if (!dosbase) {
-        return 20;  /* RETURN_FAIL */
+        ret = 20;  /* RETURN_FAIL */
+        goto out;
     }
-    out_fh = Output();
+    if (wb_msg) {
+        con_fh = Open("CON:40/40/560/140/amipicolibc/WAIT/CLOSE", MODE_OLDFILE);
+        out_fh = con_fh;
+    } else {
+        out_fh = Output();
+    }
     ret = main(1, argv1);
+    if (con_fh) {
+        Close(con_fh);     /* WAIT keeps the window open */
+    }
     CloseLibrary(dosbase);
+out:
+    if (wb_msg) {
+        Forbid();
+        ReplyMsg(wb_msg);
+    }
     return ret;
 }
