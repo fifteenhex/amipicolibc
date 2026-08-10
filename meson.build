@@ -1,4 +1,5 @@
-project('amipicolibc', 'c')
+project('amipicolibc', 'c',
+  default_options: [ 'b_staticpic=false', 'c_args=-fno-pic' ])
 
 picolibc_proj = subproject('picolibc', default_options: [ 'multilib=false',
                                                'freestanding=true',
@@ -13,4 +14,5 @@ picolibc_dep = picolibc_proj.get_variable('picolibc_dep')
 elf2hunk_proj = subproject('elf2hunk')
 elf2hunk = elf2hunk_proj.get_variable('elf2hunk')
 
+subdir('amigaos')
 subdir('helloworld')
