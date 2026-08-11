@@ -11,12 +11,25 @@ helloworld = custom_target('helloworld',
                            command : [elf2hunk, '@INPUT@', '@OUTPUT@'],
                            build_always: true)
 
-# With xdftool present, also emit a bootable floppy.
+# A Workbench icon (uses the default glyph; pass your own PNG to mkicon).
+adf_inputs = [ helloworld ]
+adf_icon_args = []
+if png_dep.found()
+  helloworld_info = custom_target('helloworld.info',
+                                  output : 'helloworld.info',
+                                  input : default_icon,
+                                  command : [ mkicon, '@INPUT@', '@OUTPUT@' ],
+                                  build_by_default : true)
+  adf_inputs += helloworld_info
+  adf_icon_args = [ '@INPUT1@' ]
+endif
+
+# With xdftool present, also emit a bootable floppy carrying the icon.
 if xdftool.found()
   custom_target('helloworld.adf',
                 output : 'helloworld.adf',
-                input : helloworld,
+                input : adf_inputs,
                 command : [ mkbootadf, xdftool.full_path(),
-                            '@INPUT@', 'helloworld', '@OUTPUT@' ],
+                            '@INPUT0@', 'helloworld', '@OUTPUT@' ] + adf_icon_args,
                 build_by_default : true)
 endif

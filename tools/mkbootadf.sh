@@ -1,8 +1,9 @@
 #!/bin/sh
-# mkbootadf.sh <xdftool> <hunk-exe> <prog-name> <out.adf>
-# Build a bootable 880K floppy that runs <prog-name> at startup.
+# mkbootadf.sh <xdftool> <hunk-exe> <prog-name> <out.adf> [icon.info]
+# Build a bootable 880K floppy that runs <prog-name> at startup.  An
+# optional icon is written as <prog-name>.info for a proper Workbench icon.
 set -e
-xdftool="$1"; exe="$2"; name="$3"; out="$4"
+xdftool="$1"; exe="$2"; name="$3"; out="$4"; icon="$5"
 
 ss="$(mktemp)"
 printf '%s\n' "$name" > "$ss"
@@ -16,3 +17,5 @@ rm -f "$out"
     write "$exe" "$name" + \
     makedir s + \
     write "$ss" s/startup-sequence
+
+[ -n "$icon" ] && "$xdftool" "$out" write "$icon" "$name.info"

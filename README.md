@@ -29,6 +29,15 @@ If [amitools](https://github.com/cnvogelg/amitools)' `xdftool` is on your
 emulator or write it to real media. Without `xdftool` the build just skips
 it. `tools/mkbootadf.sh` packages any hunk the same way.
 
+## Workbench icons
+
+With `libpng` on the build machine the build also emits
+`build/helloworld/helloworld.info`, a Workbench icon, and writes it onto
+the floppy so the program shows up (and double-clicks to run) on the
+desktop. `tools/mkicon` is a host tool that turns any PNG into a WBTOOL
+`.info` (mapped to the 4-colour Workbench palette); `tools/default-icon.png`
+is the fallback glyph — pass your own PNG to `mkicon` for custom art.
+
 ## Layout
 
 - `amigaos/` — crt0 + dos.library stdio glue (the runtime)

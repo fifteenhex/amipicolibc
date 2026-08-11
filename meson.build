@@ -18,5 +18,17 @@ elf2hunk = elf2hunk_proj.get_variable('elf2hunk')
 xdftool = find_program('xdftool', required: false)
 mkbootadf = files('tools/mkbootadf.sh')
 
+# Optional: build a Workbench icon (.info) for each program from a PNG.
+# mkicon is a host tool; it needs libpng on the build machine.
+png_dep = dependency('libpng', required: false, native: true)
+if png_dep.found()
+  mkicon = executable('mkicon', 'tools/mkicon.c',
+                      native: true, dependencies: png_dep)
+  default_icon = files('tools/default-icon.png')
+else
+  mkicon = disabler()
+  default_icon = []
+endif
+
 subdir('amigaos')
 subdir('helloworld')
