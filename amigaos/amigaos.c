@@ -18,7 +18,8 @@ static void *wb_msg;       /* WBStartup msg to reply */
 
 /* struct Process offsets */
 #define PR_MSGPORT_OFS  92
-#define PR_CLI_OFS      172
+#define PR_CLI_OFS      172   /* pr_CLI, a BPTR to the CommandLineInterface */
+#define CLI_COMMANDNAME 16    /* cli_CommandName, a BSTR */
 
 /* exec.library */
 #define LVO_OpenLibrary   (-552)
@@ -188,17 +189,99 @@ FILE *const stderr = &__stdio;
 
 int main(int argc, char **argv);
 
+/*
+ * Turn the CLI argument string (a0/d0 at entry) into a conventional
+ * argv.  AmigaDOS hands the program the text after the command name,
+ * newline-terminated; we tokenise it on whitespace into a private buffer
+ * so main() sees argv[0]=program name, argv[1..]=arguments.  Workbench
+ * launches have no command line and fall through to argc==1.
+ */
+#define ARG_MAX_LINE 512
+#define ARG_MAX_VEC  32
+#define ARG_MAX_NAME 108   /* AmigaDOS command-name limit */
+static char arg_buf[ARG_MAX_LINE];
+static char *arg_vec[ARG_MAX_VEC];
+
+/*
+ * argv[0] is the name the program was invoked as.  Under a CLI that is
+ * cli_CommandName (a BSTR reached through pr_CLI); Workbench and nameless
+ * starts fall back to an empty string.  Copied to a private buffer so it
+ * is a normal C string.
+ */
+static char arg0_buf[ARG_MAX_NAME];
+
+static const char *invoked_name(const void *proc)
+{
+    const unsigned char *cli, *bstr;
+    unsigned len, i;
+
+    if (!proc || *(const long *)((const char *)proc + PR_CLI_OFS) == 0) {
+        return "";
+    }
+    cli = (const unsigned char *)
+          (*(const long *)((const char *)proc + PR_CLI_OFS) << 2);
+    bstr = (const unsigned char *)
+           (*(const long *)(cli + CLI_COMMANDNAME) << 2);
+    if (!bstr) {
+        return "";
+    }
+    len = bstr[0];
+    if (len > ARG_MAX_NAME - 1) {
+        len = ARG_MAX_NAME - 1;
+    }
+    for (i = 0; i < len; i++) {
+        arg0_buf[i] = bstr[1 + i];
+    }
+    arg0_buf[len] = 0;
+    return arg0_buf;
+}
+
+static int build_argv(const void *proc, long cmdlen, const char *cmdline)
+{
+    int argc = 0;
+    char *p;
+
+    arg_vec[argc++] = (char *)invoked_name(proc);
+    if (!cmdline || cmdlen <= 0) {
+        arg_vec[argc] = 0;
+        return argc;
+    }
+    if (cmdlen > ARG_MAX_LINE - 1) {
+        cmdlen = ARG_MAX_LINE - 1;
+    }
+    memcpy(arg_buf, cmdline, cmdlen);
+    arg_buf[cmdlen] = 0;
+    p = arg_buf;
+    while (*p && argc < ARG_MAX_VEC - 1) {
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') {
+            p++;
+        }
+        if (!*p) {
+            break;
+        }
+        arg_vec[argc++] = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
+            p++;
+        }
+        if (*p) {
+            *p++ = 0;
+        }
+    }
+    arg_vec[argc] = 0;
+    return argc;
+}
+
 long _amigaos_start(long cmdlen, char *cmdline)
 {
-    static char *argv1[2] = { "prog", 0 };
     char *proc;
     long ret;
+    int argc;
 
-    (void)cmdlen; (void)cmdline;
     sysbase = SYSBASE;
+    proc = FindTask(0);
+    argc = build_argv(proc, cmdlen, cmdline);
 
     /* Workbench start: no CLI, collect the WBStartup message. */
-    proc = FindTask(0);
     if (*(long *)(proc + PR_CLI_OFS) == 0) {
         WaitPort(proc + PR_MSGPORT_OFS);
         wb_msg = GetMsg(proc + PR_MSGPORT_OFS);
@@ -215,7 +298,7 @@ long _amigaos_start(long cmdlen, char *cmdline)
     } else {
         out_fh = Output();
     }
-    ret = main(1, argv1);
+    ret = main(argc, arg_vec);
     if (con_fh) {
         Close(con_fh);     /* WAIT keeps the window open */
     }
