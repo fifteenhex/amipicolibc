@@ -13,6 +13,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-m68k-linux-gnu meson ninja-build
+          pipx install amitools    # xdftool, for the bootable floppy
       - name: Build
         run: |
           meson setup build --cross-file m68k-linux-gnu.txt
@@ -20,4 +21,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: helloworld
-          path: build/helloworld/helloworld
+          path: |
+            build/helloworld/helloworld
+            build/helloworld/helloworld.adf

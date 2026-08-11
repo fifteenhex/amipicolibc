@@ -21,13 +21,27 @@ ninja -C build
 `build/helloworld/helloworld` is a ready-to-run hunk executable — copy it
 to a Workbench disk and run it from the CLI or by double-clicking.
 
+## Bootable disk images
+
+If [amitools](https://github.com/cnvogelg/amitools)' `xdftool` is on your
+`PATH`, the build also emits `build/helloworld/helloworld.adf`, a bootable
+880K floppy that runs the program at startup — drop it straight into an
+emulator or write it to real media. Without `xdftool` the build just skips
+it. `tools/mkbootadf.sh` packages any hunk the same way.
+
 ## Layout
 
 - `amigaos/` — crt0 + dos.library stdio glue (the runtime)
 - `helloworld/` — example
+- `tools/` — `mkbootadf.sh`, hunk → bootable floppy (needs xdftool)
 - `subprojects/` — picolibc and elf2hunk
 
 ## Notes
 
 The link is relocatable (`-r`) so elf2hunk can turn ELF relocations into
 hunk relocs, and PIC is off project-wide (elf2hunk has no GOT support).
+
+The stock `m68k-linux-gnu-gcc` has an alignment bug that can emit
+misaligned accesses, which fault on a real 68000 (address error) though
+they run fine on the 68020 and up. To build binaries that run on a bare
+68000 (e.g. an A500), use a fixed toolchain.

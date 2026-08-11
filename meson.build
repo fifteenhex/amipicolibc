@@ -14,5 +14,9 @@ picolibc_dep = picolibc_proj.get_variable('picolibc_dep')
 elf2hunk_proj = subproject('elf2hunk')
 elf2hunk = elf2hunk_proj.get_variable('elf2hunk')
 
+# Optional: amitools' xdftool packages a hunk into a bootable floppy.
+xdftool = find_program('xdftool', required: false)
+mkbootadf = files('tools/mkbootadf.sh')
+
 subdir('amigaos')
 subdir('helloworld')
