@@ -4,7 +4,9 @@
  * through register-constrained inline asm, so there are no vendor headers
  * or link libraries.  It provides the pieces the picolibc stdio glue in
  * amigaos.c does not already cover: raw file I/O, memory allocation and
- * machine control/inspection.
+ * machine control/inspection (the "generic" section below), plus a
+ * mechanism to take the whole machine away from AmigaOS and hand it to a
+ * loaded image (the "machine takeover" section).
  */
 #ifndef AMIPICOLIBC_AMIGAOS_H
 #define AMIPICOLIBC_AMIGAOS_H
@@ -83,5 +85,33 @@ unsigned      amigaos_attnflags(void);  /* ExecBase->AttnFlags */
  * won't open).
  */
 int           amigaos_aga(void);
+
+/* ---- machine takeover (see takeover.c) ---- */
+
+/*
+ * Hand the whole machine to a loaded image: switch to supervisor, mask
+ * interrupts, and jump to entry with the given stack.  The image takes
+ * over the machine outright and never returns to AmigaOS (an OS kernel
+ * is one such image).  Caller must have already stopped multitasking
+ * (Disable) and flushed the caches (CacheClearU).
+ */
+void amigaos_takeover(void *entry, void *stacktop)
+    __attribute__((noreturn));
+
+/*
+ * Like amigaos_takeover, but first relocate the staged image down to its
+ * final run address.  The caller stages the image in an AllocMem'd
+ * buffer and hands it over at an address AmigaOS is still using, so the
+ * copy must run after multitasking stops, from a scratch trampoline in
+ * chip RAM that the copy cannot overwrite.  This call takes care of the
+ * whole tail: it copies the trampoline to chip RAM, stops multitasking,
+ * disables and flushes the caches, then from chip RAM copies
+ * [src, src+len) to dst (direction chosen from the src/dst overlap, so
+ * an overlapping down-copy is safe), sets SP and jumps to entry.  len is
+ * rounded up to a longword.  Never returns.
+ */
+void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
+                            void *entry, void *stacktop)
+    __attribute__((noreturn));
 
 #endif /* AMIPICOLIBC_AMIGAOS_H */
