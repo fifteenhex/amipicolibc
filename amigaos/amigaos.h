@@ -70,6 +70,10 @@ unsigned long amigaos_availmem(unsigned long flags);
  */
 int amigaos_fast_memory(unsigned long *lower, unsigned long *upper);
 
+/* Iterate AutoConfig boards: pass NULL for the first ConfigDev, feed each
+ * result back for the next; NULL past the last. */
+void *amigaos_next_configdev(void *prev);
+
 /* machine control (exec.library) */
 void          amigaos_disable(void);
 void          amigaos_enable(void);

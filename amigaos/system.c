@@ -313,6 +313,34 @@ int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
     return 1;
 }
 
+/*
+ * Iterate expansion.library's configured AutoConfig boards.  Pass NULL
+ * to get the first struct ConfigDev, then feed each result back in to get
+ * the next; returns NULL past the last board.  (cd_NextCD is a deprecated
+ * field, so FindConfigDev is the way to walk the list.)  The library is
+ * left open -- the caller is on its way to taking the machine.
+ */
+#define LVO_FindConfigDev  (-72)
+void *amigaos_next_configdev(void *prev)
+{
+    void *expbase = OpenLibrary("expansion.library", 0);
+    register void *base __asm__("a6");
+    register void *old  __asm__("a0") = prev;
+    register long manuf __asm__("d0") = -1;     /* any manufacturer */
+    register long prod  __asm__("d1") = -1;     /* any product */
+    register void *ret  __asm__("d0");
+
+    if (!expbase) {
+        return 0;
+    }
+    base = expbase;
+    __asm__ volatile("jsr %c[lvo](%%a6)"
+                     : "=r"(ret), "+r"(old), "+r"(prod)
+                     : [lvo] "i"(LVO_FindConfigDev), "r"(base), "0"(manuf)
+                     : "a1", "cc", "memory");
+    return ret;
+}
+
 
 /* exec.library */
 #define LVO_SuperState    (-150)
