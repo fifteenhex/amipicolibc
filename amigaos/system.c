@@ -454,7 +454,7 @@ __asm__(
 );
 
 void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
-                            void *entry, void *stacktop)
+                            void *entry, void *stacktop, void *dtb)
 {
     unsigned long tlen = (unsigned long)amigaos_trampoline_end -
                          (unsigned long)amigaos_trampoline;
@@ -508,11 +508,20 @@ void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
             (unsigned long)stacktop;
         register unsigned long r_mmu __asm__("d2") = mmu040;
         register void *r_tr    __asm__("a3") = tramp;
+        /*
+         * The device-tree blob address rides through to the kernel in d7:
+         * an MMU-less m68k DT kernel reads its DTB pointer straight out of
+         * d7 (arch/m68k/dt/head.S: `movel %d7,_dtblob`).  The trampoline
+         * never touches d7, so it survives the down-copy and the jmp; an
+         * MMU kernel (which finds its DTB via a bootinfo tag instead)
+         * simply ignores it.  NULL when no DT is being passed.
+         */
+        register void *r_dtb   __asm__("d7") = dtb;
 
         __asm__ volatile("jmp (%0)"
                          :
                          : "a"(r_tr), "r"(r_src), "r"(r_dst), "r"(r_len),
-                           "r"(r_entry), "r"(r_ksp), "r"(r_mmu)
+                           "r"(r_entry), "r"(r_ksp), "r"(r_mmu), "r"(r_dtb)
                          : "memory");
     }
     __builtin_unreachable();

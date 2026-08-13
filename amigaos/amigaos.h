@@ -115,7 +115,7 @@ void amigaos_takeover(void *entry, void *stacktop)
  * rounded up to a longword.  Never returns.
  */
 void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
-                            void *entry, void *stacktop)
+                            void *entry, void *stacktop, void *dtb)
     __attribute__((noreturn));
 
 #endif /* AMIPICOLIBC_AMIGAOS_H */
