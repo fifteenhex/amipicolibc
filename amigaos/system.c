@@ -21,6 +21,7 @@ typedef long BPTR;
 #define GFXBASE_CHIPREVBITS0 0xEC
 #define GFXF_AA_ALICE        0x04
 #define GFXF_AA_LISA         0x08
+#define LVO_FindResident  (-96)
 #define LVO_Disable       (-120)
 #define LVO_Enable        (-126)
 #define LVO_Forbid        (-132)
@@ -278,10 +279,25 @@ int amigaos_aga(void)
     if (gfx) {
         unsigned char bits =
             *(volatile unsigned char *)((char *)gfx + GFXBASE_CHIPREVBITS0);
-        aga = (bits & (GFXF_AA_ALICE | GFXF_AA_LISA)) != 0;
+        /* Lisa is what makes it AGA: an Alice next to an ECS Denise (as
+         * QEMU's a3000 reports) still only displays ECS modes */
+        aga = (bits & GFXF_AA_LISA) != 0;
         CloseLibrary(gfx);
     }
     return aga;
+}
+
+void *amigaos_findresident(const char *name)
+{
+    register void *base __asm__("a6") = amigaos_execbase();
+    register const char *n __asm__("a1") = name;
+    register void *ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(n)
+                     : "i"(LVO_FindResident), "r"(base)
+                     : "d1", "a0", "cc", "memory");
+    return ret;
 }
 
 int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)

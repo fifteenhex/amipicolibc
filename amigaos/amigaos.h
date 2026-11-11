@@ -84,11 +84,16 @@ unsigned long amigaos_cachecontrol(unsigned long bits, unsigned long mask);
 unsigned      amigaos_attnflags(void);  /* ExecBase->AttnFlags */
 
 /*
- * Detect the AGA chipset (Alice/Lisa) from GfxBase->ChipRevBits0 (the
- * AA bits).  Returns 1 for AGA, 0 for ECS/OCS (or if graphics.library
- * won't open).
+ * Detect the AGA chipset from GfxBase->ChipRevBits0: 1 if Lisa is present
+ * (an Alice alone does not make the display AGA), 0 for ECS/OCS (or if
+ * graphics.library won't open).
  */
 int           amigaos_aga(void);
+
+/* exec FindResident(): the named ROM module's struct Resident, or NULL.
+ * Kickstart's model-specific modules ("A3000 bonus", "A4000 bonus")
+ * identify the machine. */
+void         *amigaos_findresident(const char *name);
 
 /* ---- machine takeover (see takeover.c) ---- */
 
