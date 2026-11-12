@@ -36,7 +36,10 @@ typedef long BPTR;
 #define LVO_Open          (-30)
 #define LVO_Close         (-36)
 #define LVO_Read          (-42)
+#define LVO_Write         (-48)
 #define LVO_Seek          (-66)
+#define LVO_DeleteFile    (-72)
+#define LVO_Rename        (-78)
 #define LVO_IoErr         (-132)
 
 /* ExecBase->AttnFlags: UWORD at offset 0x128 */
@@ -105,9 +108,9 @@ AmigaBPTR amigaos_open(const char *name, long mode)
         register long m __asm__("d2") = mode;
         register long ret __asm__("d0");
 
-        __asm__ volatile("jsr %c1(%%a6)"
-                         : "=r"(ret)
-                         : "i"(LVO_Open), "r"(base), "r"(n), "r"(m)
+        __asm__ volatile("jsr %c2(%%a6)"
+                         : "=r"(ret), "+r"(n)
+                     : "i"(LVO_Open), "r"(base), "r"(m)
                          : "a0", "a1", "cc", "memory");
         return ret;
     }
@@ -133,9 +136,24 @@ long amigaos_read(AmigaBPTR fh, void *buf, long len)
     register long l __asm__("d3") = len;
     register long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Read), "r"(base), "r"(f), "r"(b), "r"(l)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Read), "r"(base), "r"(b), "r"(l)
+                     : "a0", "a1", "cc", "memory");
+    return ret;
+}
+
+long amigaos_write(AmigaBPTR fh, const void *buf, long len)
+{
+    register void *base __asm__("a6") = dosbase;
+    register long f __asm__("d1") = fh;
+    register const void *b __asm__("d2") = buf;
+    register long l __asm__("d3") = len;
+    register long ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Write), "r"(base), "r"(b), "r"(l)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -148,9 +166,9 @@ long amigaos_seek(AmigaBPTR fh, long pos, long mode)
     register long m __asm__("d3") = mode;
     register long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Seek), "r"(base), "r"(f), "r"(p), "r"(m)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Seek), "r"(base), "r"(p), "r"(m)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -178,6 +196,46 @@ void amigaos_close(AmigaBPTR fh)
                      : "d0", "a0", "a1", "cc", "memory");
 }
 
+/* name-based calls: like amigaos_open, make sure dos.library is open
+ * before loading the register variables */
+
+int amigaos_delete(const char *name)
+{
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    {
+        register void *base __asm__("a6") = dosbase;
+        register const char *n __asm__("d1") = name;
+        register long ret __asm__("d0");
+
+        __asm__ volatile("jsr %c2(%%a6)"
+                         : "=r"(ret), "+r"(n)
+                         : "i"(LVO_DeleteFile), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+        return ret != 0;
+    }
+}
+
+int amigaos_rename(const char *from, const char *to)
+{
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    {
+        register void *base __asm__("a6") = dosbase;
+        register const char *o __asm__("d1") = from;
+        register const char *n __asm__("d2") = to;
+        register long ret __asm__("d0");
+
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(o), "+r"(n)
+                         : "i"(LVO_Rename), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+        return ret != 0;
+    }
+}
+
 /* ---- exec.library memory ---- */
 
 void *amigaos_allocmem(unsigned long size, unsigned long flags)
@@ -187,9 +245,9 @@ void *amigaos_allocmem(unsigned long size, unsigned long flags)
     register unsigned long fl __asm__("d1") = flags;
     register void *ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_AllocMem), "r"(base), "r"(sz), "r"(fl)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(fl)
+                     : "i"(LVO_AllocMem), "r"(base), "r"(sz)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -200,9 +258,9 @@ void amigaos_freemem(void *addr, unsigned long size)
     register void *a __asm__("a1") = addr;
     register unsigned long sz __asm__("d0") = size;
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "+r"(sz)
-                     : "i"(LVO_FreeMem), "r"(base), "r"(a)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "+r"(sz), "+r"(a)
+                     : "i"(LVO_FreeMem), "r"(base)
                      : "d1", "a0", "cc", "memory");
 }
 
@@ -212,9 +270,9 @@ unsigned long amigaos_availmem(unsigned long flags)
     register unsigned long fl __asm__("d1") = flags;
     register unsigned long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_AvailMem), "r"(base), "r"(fl)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(fl)
+                     : "i"(LVO_AvailMem), "r"(base)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -244,9 +302,9 @@ unsigned long amigaos_cachecontrol(unsigned long bits, unsigned long mask)
     register unsigned long m __asm__("d1") = mask;
     register unsigned long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_CacheControl), "r"(base), "r"(b), "r"(m)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(m)
+                     : "i"(LVO_CacheControl), "r"(base), "r"(b)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }

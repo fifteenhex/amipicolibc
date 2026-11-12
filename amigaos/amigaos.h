@@ -52,10 +52,13 @@ int   amigaos_dos_ready(void);          /* open dos.library once; 1 on success *
 /* raw file I/O (dos.library) */
 AmigaBPTR amigaos_open(const char *name, long mode);
 long      amigaos_read(AmigaBPTR fh, void *buf, long len);
+long      amigaos_write(AmigaBPTR fh, const void *buf, long len);
 long      amigaos_seek(AmigaBPTR fh, long pos, long mode);
 long      amigaos_size(AmigaBPTR fh);   /* size in bytes via Seek to END */
 long      amigaos_ioerr(void);          /* dos.library IoErr() */
 void      amigaos_close(AmigaBPTR fh);
+int       amigaos_delete(const char *name);                 /* 1 on success */
+int       amigaos_rename(const char *from, const char *to); /* 1 on success */
 
 /* memory (exec.library) */
 void         *amigaos_allocmem(unsigned long size, unsigned long flags);
