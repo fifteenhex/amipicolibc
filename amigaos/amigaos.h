@@ -48,6 +48,7 @@ typedef long AmigaBPTR;             /* BCPL pointer (>>2), as dos returns */
 
 void *amigaos_execbase(void);           /* *(void **)4 */
 int   amigaos_dos_ready(void);          /* open dos.library once; 1 on success */
+void *amigaos_dosbase(void);            /* that DOSBase, or NULL */
 
 /* raw file I/O (dos.library) */
 AmigaBPTR amigaos_open(const char *name, long mode);
@@ -82,6 +83,9 @@ unsigned long amigaos_availmem(unsigned long flags);
  */
 int amigaos_fast_memory(unsigned long *lower, unsigned long *upper);
 
+/* The same for the largest MEMF_CHIP region. */
+int amigaos_chip_memory(unsigned long *lower, unsigned long *upper);
+
 /* Iterate AutoConfig boards: pass NULL for the first ConfigDev, feed each
  * result back for the next; NULL past the last. */
 void *amigaos_next_configdev(void *prev);
@@ -101,6 +105,13 @@ unsigned      amigaos_attnflags(void);  /* ExecBase->AttnFlags */
  * graphics.library won't open).
  */
 int           amigaos_aga(void);
+
+/* GfxBase->ChipRevBits0, or 0 if graphics.library won't open */
+#define AMIGA_GFXF_HR_AGNUS     0x01    /* ECS Agnus */
+#define AMIGA_GFXF_HR_DENISE    0x02    /* ECS Denise */
+#define AMIGA_GFXF_AA_ALICE     0x04
+#define AMIGA_GFXF_AA_LISA      0x08
+unsigned      amigaos_chiprevbits(void);
 
 /* exec FindResident(): the named ROM module's struct Resident, or NULL.
  * Kickstart's model-specific modules ("A3000 bonus", "A4000 bonus")

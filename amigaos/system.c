@@ -17,10 +17,8 @@ typedef long BPTR;
 #define LVO_OpenLibrary   (-552)
 #define LVO_CloseLibrary  (-414)
 
-/* GfxBase->ChipRevBits0 (UBYTE) and its AGA Alice/Lisa flags */
+/* GfxBase->ChipRevBits0 (UBYTE) */
 #define GFXBASE_CHIPREVBITS0 0xEC
-#define GFXF_AA_ALICE        0x04
-#define GFXF_AA_LISA         0x08
 #define LVO_FindResident  (-96)
 #define LVO_Disable       (-120)
 #define LVO_Enable        (-126)
@@ -91,6 +89,11 @@ int amigaos_dos_ready(void)
         dosbase = OpenLibrary("dos.library", 36);
     }
     return dosbase != 0;
+}
+
+void *amigaos_dosbase(void)
+{
+    return amigaos_dos_ready() ? dosbase : 0;
 }
 
 /* ---- dos.library file I/O ---- */
@@ -448,21 +451,24 @@ static void CloseLibrary(void *lib)
                      : "d0", "d1", "a0", "cc", "memory");
 }
 
-int amigaos_aga(void)
+unsigned amigaos_chiprevbits(void)
 {
     /* graphics.library is always open; bump its count to read GfxBase */
     void *gfx = OpenLibrary("graphics.library", 0);
-    int aga = 0;
+    unsigned bits = 0;
 
     if (gfx) {
-        unsigned char bits =
-            *(volatile unsigned char *)((char *)gfx + GFXBASE_CHIPREVBITS0);
-        /* Lisa is what makes it AGA: an Alice next to an ECS Denise (as
-         * QEMU's a3000 reports) still only displays ECS modes */
-        aga = (bits & GFXF_AA_LISA) != 0;
+        bits = *(volatile unsigned char *)((char *)gfx + GFXBASE_CHIPREVBITS0);
         CloseLibrary(gfx);
     }
-    return aga;
+    return bits;
+}
+
+int amigaos_aga(void)
+{
+    /* Lisa is what makes it AGA: an Alice next to an ECS Denise (as QEMU's
+     * a3000 reports) still only displays ECS modes */
+    return (amigaos_chiprevbits() & AMIGA_GFXF_AA_LISA) != 0;
 }
 
 void *amigaos_findresident(const char *name)
@@ -478,7 +484,9 @@ void *amigaos_findresident(const char *name)
     return ret;
 }
 
-int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
+/* the largest MemHeader with all of the attributes in want and none in avoid */
+static int largest_memory(unsigned want, unsigned avoid,
+                          unsigned long *lower, unsigned long *upper)
 {
     char *exec = (char *)amigaos_execbase();
     /* struct List: lh_Head at +0, walk while node->ln_Succ != NULL */
@@ -488,7 +496,7 @@ int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
     while (*(char **)node) {                    /* ln_Succ (node+0) */
         unsigned attr = *(unsigned short *)(node + MH_ATTRIBUTES);
 
-        if ((attr & MEMF_FAST) && !(attr & MEMF_CHIP)) {
+        if ((attr & want) == want && !(attr & avoid)) {
             unsigned long lo = *(unsigned long *)(node + MH_LOWER);
             unsigned long hi = *(unsigned long *)(node + MH_UPPER);
 
@@ -505,6 +513,16 @@ int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
     *lower = best_lo;
     *upper = best_hi;
     return 1;
+}
+
+int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
+{
+    return largest_memory(MEMF_FAST, MEMF_CHIP, lower, upper);
+}
+
+int amigaos_chip_memory(unsigned long *lower, unsigned long *upper)
+{
+    return largest_memory(MEMF_CHIP, 0, lower, upper);
 }
 
 /*
