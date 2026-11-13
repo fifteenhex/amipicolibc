@@ -60,6 +60,15 @@ void      amigaos_close(AmigaBPTR fh);
 int       amigaos_delete(const char *name);                 /* 1 on success */
 int       amigaos_rename(const char *from, const char *to); /* 1 on success */
 
+/* drawers (dos.library Lock/Examine/ExNext): amigaos_opendir is NULL if
+ * the path is missing or is a file; readdir returns 0 after the last
+ * entry and copies the name (truncated to namesize) */
+typedef struct amigaos_dir AmigaDir;
+AmigaDir *amigaos_opendir(const char *path);
+int       amigaos_readdir(AmigaDir *d, char *name, unsigned long namesize,
+                          unsigned long *size, int *isdir);
+void      amigaos_closedir(AmigaDir *d);
+
 /* memory (exec.library) */
 void         *amigaos_allocmem(unsigned long size, unsigned long flags);
 void          amigaos_freemem(void *addr, unsigned long size);

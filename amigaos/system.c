@@ -40,6 +40,10 @@ typedef long BPTR;
 #define LVO_Seek          (-66)
 #define LVO_DeleteFile    (-72)
 #define LVO_Rename        (-78)
+#define LVO_Lock          (-84)
+#define LVO_UnLock        (-90)
+#define LVO_Examine       (-102)
+#define LVO_ExNext        (-108)
 #define LVO_IoErr         (-132)
 
 /* ExecBase->AttnFlags: UWORD at offset 0x128 */
@@ -234,6 +238,122 @@ int amigaos_rename(const char *from, const char *to)
                          : "a0", "a1", "cc", "memory");
         return ret != 0;
     }
+}
+
+/* ---- directories (Lock / Examine / ExNext) ---- */
+
+#define SHARED_LOCK        (-2)
+
+/* struct FileInfoBlock: 260 bytes, must be longword aligned */
+#define FIB_SIZE           260
+#define FIB_DIRENTRYTYPE   4      /* LONG: > 0 drawer, < 0 file */
+#define FIB_FILENAME       8      /* char[108], NUL-terminated */
+#define FIB_SIZE_OFS       124    /* ULONG */
+
+struct amigaos_dir {
+    long fib[FIB_SIZE / 4];       /* first: AllocMem keeps it aligned */
+    BPTR lock;
+};
+
+static BPTR Lock(const char *name, long mode)
+{
+    register void *base __asm__("a6") = dosbase;
+    register const char *n __asm__("d1") = name;
+    register long m __asm__("d2") = mode;
+    register BPTR ret __asm__("d0");
+
+    __asm__ volatile("jsr %c3(%%a6)"
+                     : "=r"(ret), "+r"(n), "+r"(m)
+                     : "i"(LVO_Lock), "r"(base)
+                     : "a0", "a1", "cc", "memory");
+    return ret;
+}
+
+static void UnLock(BPTR lock)
+{
+    register void *base __asm__("a6") = dosbase;
+    register BPTR l __asm__("d1") = lock;
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "+r"(l)
+                     : "i"(LVO_UnLock), "r"(base)
+                     : "d0", "a0", "a1", "cc", "memory");
+}
+
+/* Examine (first) or ExNext (rest); 1 while there is an entry */
+static int examine(long lvo_next, BPTR lock, void *fib)
+{
+    register void *base __asm__("a6") = dosbase;
+    register BPTR l __asm__("d1") = lock;
+    register void *f __asm__("d2") = fib;
+    register long ret __asm__("d0");
+
+    if (lvo_next) {
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(l), "+r"(f)
+                         : "i"(LVO_ExNext), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+    } else {
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(l), "+r"(f)
+                         : "i"(LVO_Examine), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+    }
+    return ret != 0;
+}
+
+AmigaDir *amigaos_opendir(const char *path)
+{
+    AmigaDir *d;
+    BPTR lock;
+
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    lock = Lock(path, SHARED_LOCK);
+    if (!lock) {
+        return 0;
+    }
+    d = amigaos_allocmem(sizeof *d, MEMF_PUBLIC);
+    if (!d) {
+        UnLock(lock);
+        return 0;
+    }
+    d->lock = lock;
+    if (!examine(0, lock, d->fib) ||
+        *(long *)((char *)d->fib + FIB_DIRENTRYTYPE) <= 0) {
+        amigaos_closedir(d);       /* gone, or a file rather than a drawer */
+        return 0;
+    }
+    return d;
+}
+
+int amigaos_readdir(AmigaDir *d, char *name, unsigned long namesize,
+                    unsigned long *size, int *isdir)
+{
+    const char *fn = (const char *)d->fib + FIB_FILENAME;
+    unsigned long i;
+
+    if (!examine(1, d->lock, d->fib)) {
+        return 0;
+    }
+    for (i = 0; i + 1 < namesize && i < 107 && fn[i]; i++) {
+        name[i] = fn[i];
+    }
+    name[i] = 0;
+    if (size) {
+        *size = *(unsigned long *)((char *)d->fib + FIB_SIZE_OFS);
+    }
+    if (isdir) {
+        *isdir = *(long *)((char *)d->fib + FIB_DIRENTRYTYPE) > 0;
+    }
+    return 1;
+}
+
+void amigaos_closedir(AmigaDir *d)
+{
+    UnLock(d->lock);
+    amigaos_freemem(d, sizeof *d);
 }
 
 /* ---- exec.library memory ---- */
