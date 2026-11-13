@@ -18,4 +18,6 @@ rm -f "$out"
     makedir s + \
     write "$ss" s/startup-sequence
 
-[ -n "$icon" ] && "$xdftool" "$out" write "$icon" "$name.info"
+if [ -n "$icon" ]; then
+    "$xdftool" "$out" write "$icon" "$name.info"
+fi

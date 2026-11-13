@@ -82,9 +82,9 @@ static long Write(BPTR fh, const void *buf, long len)
     register long l __asm__("d3") = len;
     register long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Write), "r"(base), "r"(f), "r"(b), "r"(l)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Write), "r"(base), "r"(b), "r"(l)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -154,9 +154,9 @@ static BPTR Open(const char *name, long mode)
     register long m __asm__("d2") = mode;
     register BPTR ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Open), "r"(base), "r"(n), "r"(m)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(n)
+                     : "i"(LVO_Open), "r"(base), "r"(m)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -192,8 +192,9 @@ int main(int argc, char **argv);
 /*
  * Turn the CLI argument string (a0/d0 at entry) into a conventional
  * argv.  AmigaDOS hands the program the text after the command name,
- * newline-terminated; we tokenise it on whitespace into a private buffer
- * so main() sees argv[0]=program name, argv[1..]=arguments.  Workbench
+ * newline-terminated; we tokenise it on whitespace (honouring AmigaDOS
+ * double quotes) into a private buffer so main() sees argv[0]=program
+ * name, argv[1..]=arguments.  Workbench
  * launches have no command line and fall through to argc==1.
  */
 #define ARG_MAX_LINE 512
@@ -258,6 +259,28 @@ static int build_argv(const void *proc, long cmdlen, const char *cmdline)
         }
         if (!*p) {
             break;
+        }
+        if (*p == '"') {
+            /* AmigaDOS quoting: "a b" is one word, '*' escapes the next
+             * character (*" a quote, *n a newline, *e ESC, ** a star) */
+            char *d = ++p;
+
+            arg_vec[argc++] = d;
+            while (*p && *p != '"') {
+                if (*p == '*' && p[1]) {
+                    p++;
+                    *d++ = *p == 'n' || *p == 'N' ? '\n' :
+                           *p == 'e' || *p == 'E' ? 0x1b : *p;
+                    p++;
+                } else {
+                    *d++ = *p++;
+                }
+            }
+            if (*p) {
+                p++;
+            }
+            *d = 0;
+            continue;
         }
         arg_vec[argc++] = p;
         while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {

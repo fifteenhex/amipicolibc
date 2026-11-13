@@ -52,10 +52,22 @@ int   amigaos_dos_ready(void);          /* open dos.library once; 1 on success *
 /* raw file I/O (dos.library) */
 AmigaBPTR amigaos_open(const char *name, long mode);
 long      amigaos_read(AmigaBPTR fh, void *buf, long len);
+long      amigaos_write(AmigaBPTR fh, const void *buf, long len);
 long      amigaos_seek(AmigaBPTR fh, long pos, long mode);
 long      amigaos_size(AmigaBPTR fh);   /* size in bytes via Seek to END */
 long      amigaos_ioerr(void);          /* dos.library IoErr() */
 void      amigaos_close(AmigaBPTR fh);
+int       amigaos_delete(const char *name);                 /* 1 on success */
+int       amigaos_rename(const char *from, const char *to); /* 1 on success */
+
+/* drawers (dos.library Lock/Examine/ExNext): amigaos_opendir is NULL if
+ * the path is missing or is a file; readdir returns 0 after the last
+ * entry and copies the name (truncated to namesize) */
+typedef struct amigaos_dir AmigaDir;
+AmigaDir *amigaos_opendir(const char *path);
+int       amigaos_readdir(AmigaDir *d, char *name, unsigned long namesize,
+                          unsigned long *size, int *isdir);
+void      amigaos_closedir(AmigaDir *d);
 
 /* memory (exec.library) */
 void         *amigaos_allocmem(unsigned long size, unsigned long flags);
@@ -84,11 +96,16 @@ unsigned long amigaos_cachecontrol(unsigned long bits, unsigned long mask);
 unsigned      amigaos_attnflags(void);  /* ExecBase->AttnFlags */
 
 /*
- * Detect the AGA chipset (Alice/Lisa) from GfxBase->ChipRevBits0 (the
- * AA bits).  Returns 1 for AGA, 0 for ECS/OCS (or if graphics.library
- * won't open).
+ * Detect the AGA chipset from GfxBase->ChipRevBits0: 1 if Lisa is present
+ * (an Alice alone does not make the display AGA), 0 for ECS/OCS (or if
+ * graphics.library won't open).
  */
 int           amigaos_aga(void);
+
+/* exec FindResident(): the named ROM module's struct Resident, or NULL.
+ * Kickstart's model-specific modules ("A3000 bonus", "A4000 bonus")
+ * identify the machine. */
+void         *amigaos_findresident(const char *name);
 
 /* ---- machine takeover (see takeover.c) ---- */
 
@@ -115,7 +132,7 @@ void amigaos_takeover(void *entry, void *stacktop)
  * rounded up to a longword.  Never returns.
  */
 void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
-                            void *entry, void *stacktop)
+                            void *entry, void *stacktop, void *dtb)
     __attribute__((noreturn));
 
 #endif /* AMIPICOLIBC_AMIGAOS_H */

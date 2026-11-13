@@ -21,6 +21,7 @@ typedef long BPTR;
 #define GFXBASE_CHIPREVBITS0 0xEC
 #define GFXF_AA_ALICE        0x04
 #define GFXF_AA_LISA         0x08
+#define LVO_FindResident  (-96)
 #define LVO_Disable       (-120)
 #define LVO_Enable        (-126)
 #define LVO_Forbid        (-132)
@@ -35,7 +36,14 @@ typedef long BPTR;
 #define LVO_Open          (-30)
 #define LVO_Close         (-36)
 #define LVO_Read          (-42)
+#define LVO_Write         (-48)
 #define LVO_Seek          (-66)
+#define LVO_DeleteFile    (-72)
+#define LVO_Rename        (-78)
+#define LVO_Lock          (-84)
+#define LVO_UnLock        (-90)
+#define LVO_Examine       (-102)
+#define LVO_ExNext        (-108)
 #define LVO_IoErr         (-132)
 
 /* ExecBase->AttnFlags: UWORD at offset 0x128 */
@@ -104,9 +112,9 @@ AmigaBPTR amigaos_open(const char *name, long mode)
         register long m __asm__("d2") = mode;
         register long ret __asm__("d0");
 
-        __asm__ volatile("jsr %c1(%%a6)"
-                         : "=r"(ret)
-                         : "i"(LVO_Open), "r"(base), "r"(n), "r"(m)
+        __asm__ volatile("jsr %c2(%%a6)"
+                         : "=r"(ret), "+r"(n)
+                     : "i"(LVO_Open), "r"(base), "r"(m)
                          : "a0", "a1", "cc", "memory");
         return ret;
     }
@@ -132,9 +140,24 @@ long amigaos_read(AmigaBPTR fh, void *buf, long len)
     register long l __asm__("d3") = len;
     register long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Read), "r"(base), "r"(f), "r"(b), "r"(l)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Read), "r"(base), "r"(b), "r"(l)
+                     : "a0", "a1", "cc", "memory");
+    return ret;
+}
+
+long amigaos_write(AmigaBPTR fh, const void *buf, long len)
+{
+    register void *base __asm__("a6") = dosbase;
+    register long f __asm__("d1") = fh;
+    register const void *b __asm__("d2") = buf;
+    register long l __asm__("d3") = len;
+    register long ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Write), "r"(base), "r"(b), "r"(l)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -147,9 +170,9 @@ long amigaos_seek(AmigaBPTR fh, long pos, long mode)
     register long m __asm__("d3") = mode;
     register long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_Seek), "r"(base), "r"(f), "r"(p), "r"(m)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(f)
+                     : "i"(LVO_Seek), "r"(base), "r"(p), "r"(m)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -177,6 +200,162 @@ void amigaos_close(AmigaBPTR fh)
                      : "d0", "a0", "a1", "cc", "memory");
 }
 
+/* name-based calls: like amigaos_open, make sure dos.library is open
+ * before loading the register variables */
+
+int amigaos_delete(const char *name)
+{
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    {
+        register void *base __asm__("a6") = dosbase;
+        register const char *n __asm__("d1") = name;
+        register long ret __asm__("d0");
+
+        __asm__ volatile("jsr %c2(%%a6)"
+                         : "=r"(ret), "+r"(n)
+                         : "i"(LVO_DeleteFile), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+        return ret != 0;
+    }
+}
+
+int amigaos_rename(const char *from, const char *to)
+{
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    {
+        register void *base __asm__("a6") = dosbase;
+        register const char *o __asm__("d1") = from;
+        register const char *n __asm__("d2") = to;
+        register long ret __asm__("d0");
+
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(o), "+r"(n)
+                         : "i"(LVO_Rename), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+        return ret != 0;
+    }
+}
+
+/* ---- directories (Lock / Examine / ExNext) ---- */
+
+#define SHARED_LOCK        (-2)
+
+/* struct FileInfoBlock: 260 bytes, must be longword aligned */
+#define FIB_SIZE           260
+#define FIB_DIRENTRYTYPE   4      /* LONG: > 0 drawer, < 0 file */
+#define FIB_FILENAME       8      /* char[108], NUL-terminated */
+#define FIB_SIZE_OFS       124    /* ULONG */
+
+struct amigaos_dir {
+    long fib[FIB_SIZE / 4];       /* first: AllocMem keeps it aligned */
+    BPTR lock;
+};
+
+static BPTR Lock(const char *name, long mode)
+{
+    register void *base __asm__("a6") = dosbase;
+    register const char *n __asm__("d1") = name;
+    register long m __asm__("d2") = mode;
+    register BPTR ret __asm__("d0");
+
+    __asm__ volatile("jsr %c3(%%a6)"
+                     : "=r"(ret), "+r"(n), "+r"(m)
+                     : "i"(LVO_Lock), "r"(base)
+                     : "a0", "a1", "cc", "memory");
+    return ret;
+}
+
+static void UnLock(BPTR lock)
+{
+    register void *base __asm__("a6") = dosbase;
+    register BPTR l __asm__("d1") = lock;
+
+    __asm__ volatile("jsr %c1(%%a6)"
+                     : "+r"(l)
+                     : "i"(LVO_UnLock), "r"(base)
+                     : "d0", "a0", "a1", "cc", "memory");
+}
+
+/* Examine (first) or ExNext (rest); 1 while there is an entry */
+static int examine(long lvo_next, BPTR lock, void *fib)
+{
+    register void *base __asm__("a6") = dosbase;
+    register BPTR l __asm__("d1") = lock;
+    register void *f __asm__("d2") = fib;
+    register long ret __asm__("d0");
+
+    if (lvo_next) {
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(l), "+r"(f)
+                         : "i"(LVO_ExNext), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+    } else {
+        __asm__ volatile("jsr %c3(%%a6)"
+                         : "=r"(ret), "+r"(l), "+r"(f)
+                         : "i"(LVO_Examine), "r"(base)
+                         : "a0", "a1", "cc", "memory");
+    }
+    return ret != 0;
+}
+
+AmigaDir *amigaos_opendir(const char *path)
+{
+    AmigaDir *d;
+    BPTR lock;
+
+    if (!amigaos_dos_ready()) {
+        return 0;
+    }
+    lock = Lock(path, SHARED_LOCK);
+    if (!lock) {
+        return 0;
+    }
+    d = amigaos_allocmem(sizeof *d, MEMF_PUBLIC);
+    if (!d) {
+        UnLock(lock);
+        return 0;
+    }
+    d->lock = lock;
+    if (!examine(0, lock, d->fib) ||
+        *(long *)((char *)d->fib + FIB_DIRENTRYTYPE) <= 0) {
+        amigaos_closedir(d);       /* gone, or a file rather than a drawer */
+        return 0;
+    }
+    return d;
+}
+
+int amigaos_readdir(AmigaDir *d, char *name, unsigned long namesize,
+                    unsigned long *size, int *isdir)
+{
+    const char *fn = (const char *)d->fib + FIB_FILENAME;
+    unsigned long i;
+
+    if (!examine(1, d->lock, d->fib)) {
+        return 0;
+    }
+    for (i = 0; i + 1 < namesize && i < 107 && fn[i]; i++) {
+        name[i] = fn[i];
+    }
+    name[i] = 0;
+    if (size) {
+        *size = *(unsigned long *)((char *)d->fib + FIB_SIZE_OFS);
+    }
+    if (isdir) {
+        *isdir = *(long *)((char *)d->fib + FIB_DIRENTRYTYPE) > 0;
+    }
+    return 1;
+}
+
+void amigaos_closedir(AmigaDir *d)
+{
+    UnLock(d->lock);
+    amigaos_freemem(d, sizeof *d);
+}
+
 /* ---- exec.library memory ---- */
 
 void *amigaos_allocmem(unsigned long size, unsigned long flags)
@@ -186,9 +365,9 @@ void *amigaos_allocmem(unsigned long size, unsigned long flags)
     register unsigned long fl __asm__("d1") = flags;
     register void *ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_AllocMem), "r"(base), "r"(sz), "r"(fl)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(fl)
+                     : "i"(LVO_AllocMem), "r"(base), "r"(sz)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -199,9 +378,9 @@ void amigaos_freemem(void *addr, unsigned long size)
     register void *a __asm__("a1") = addr;
     register unsigned long sz __asm__("d0") = size;
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "+r"(sz)
-                     : "i"(LVO_FreeMem), "r"(base), "r"(a)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "+r"(sz), "+r"(a)
+                     : "i"(LVO_FreeMem), "r"(base)
                      : "d1", "a0", "cc", "memory");
 }
 
@@ -211,9 +390,9 @@ unsigned long amigaos_availmem(unsigned long flags)
     register unsigned long fl __asm__("d1") = flags;
     register unsigned long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_AvailMem), "r"(base), "r"(fl)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(fl)
+                     : "i"(LVO_AvailMem), "r"(base)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -243,9 +422,9 @@ unsigned long amigaos_cachecontrol(unsigned long bits, unsigned long mask)
     register unsigned long m __asm__("d1") = mask;
     register unsigned long ret __asm__("d0");
 
-    __asm__ volatile("jsr %c1(%%a6)"
-                     : "=r"(ret)
-                     : "i"(LVO_CacheControl), "r"(base), "r"(b), "r"(m)
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(m)
+                     : "i"(LVO_CacheControl), "r"(base), "r"(b)
                      : "a0", "a1", "cc", "memory");
     return ret;
 }
@@ -278,10 +457,25 @@ int amigaos_aga(void)
     if (gfx) {
         unsigned char bits =
             *(volatile unsigned char *)((char *)gfx + GFXBASE_CHIPREVBITS0);
-        aga = (bits & (GFXF_AA_ALICE | GFXF_AA_LISA)) != 0;
+        /* Lisa is what makes it AGA: an Alice next to an ECS Denise (as
+         * QEMU's a3000 reports) still only displays ECS modes */
+        aga = (bits & GFXF_AA_LISA) != 0;
         CloseLibrary(gfx);
     }
     return aga;
+}
+
+void *amigaos_findresident(const char *name)
+{
+    register void *base __asm__("a6") = amigaos_execbase();
+    register const char *n __asm__("a1") = name;
+    register void *ret __asm__("d0");
+
+    __asm__ volatile("jsr %c2(%%a6)"
+                     : "=r"(ret), "+r"(n)
+                     : "i"(LVO_FindResident), "r"(base)
+                     : "d1", "a0", "cc", "memory");
+    return ret;
 }
 
 int amigaos_fast_memory(unsigned long *lower, unsigned long *upper)
@@ -454,7 +648,7 @@ __asm__(
 );
 
 void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
-                            void *entry, void *stacktop)
+                            void *entry, void *stacktop, void *dtb)
 {
     unsigned long tlen = (unsigned long)amigaos_trampoline_end -
                          (unsigned long)amigaos_trampoline;
@@ -508,11 +702,20 @@ void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
             (unsigned long)stacktop;
         register unsigned long r_mmu __asm__("d2") = mmu040;
         register void *r_tr    __asm__("a3") = tramp;
+        /*
+         * The device-tree blob address rides through to the kernel in d7:
+         * an MMU-less m68k DT kernel reads its DTB pointer straight out of
+         * d7 (arch/m68k/dt/head.S: `movel %d7,_dtblob`).  The trampoline
+         * never touches d7, so it survives the down-copy and the jmp; an
+         * MMU kernel (which finds its DTB via a bootinfo tag instead)
+         * simply ignores it.  NULL when no DT is being passed.
+         */
+        register void *r_dtb   __asm__("d7") = dtb;
 
         __asm__ volatile("jmp (%0)"
                          :
                          : "a"(r_tr), "r"(r_src), "r"(r_dst), "r"(r_len),
-                           "r"(r_entry), "r"(r_ksp), "r"(r_mmu)
+                           "r"(r_entry), "r"(r_ksp), "r"(r_mmu), "r"(r_dtb)
                          : "memory");
     }
     __builtin_unreachable();
