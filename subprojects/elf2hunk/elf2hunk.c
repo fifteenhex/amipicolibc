@@ -739,13 +739,12 @@ static int write_hunkrelocs(int hunk_fd, struct hunkheader **hh, int h)
             if (hh[h]->relreloc[count].shid != shid)
                 break;
         count -= i;
-#if (0)            
+        /* already resolved above: S + A - P holds wherever the hunk lands */
         if (h == shid) {
             D(bug("RELRELOC32 within one hunk. Discarding...\n"));
             i+=count;
             continue;
         }
-#endif
         if (count > 65535)
         {
             bug("RELRELOC32 count exceeds 65535!\n");
