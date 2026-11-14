@@ -30,5 +30,10 @@ else
   default_icon = []
 endif
 
+# For AmigaOS programs: the hardening some distributions' compilers turn on
+# by default needs abort(), _exit() and getentropy(), which AmigaOS has no
+# use for.  picolibc builds itself this way too.
+amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
+
 subdir('amigaos')
 subdir('helloworld')
