@@ -608,24 +608,22 @@ void amigaos_takeover(void *entry, void *stacktop)
  * The relocating takeover.  This position-independent blob is copied to
  * chip RAM and entered in supervisor mode with:
  *   a0 = src, a1 = dst, d0 = length in bytes (a multiple of 4),
- *   a2 = image entry, d1 = image SP, d2 = disable-68040-MMU flag.
+ *   a2 = image entry, d1 = image SP, d2 = 68040/68060 flag.
  * It copies [src,src+len) to [dst,dst+len) -- low-to-high when dst is
  * below src, high-to-low otherwise, so an overlapping down-copy never
  * clobbers source bytes it has yet to read -- then masks interrupts,
  * loads SP and jumps to entry.  It touches no memory but the two
  * buffers and no stack, so the copy overwriting AmigaOS (ExecBase, the
- * supervisor stack) underneath it is harmless.  Caches are already off.
+ * supervisor stack) underneath it is harmless.
  *
- * When d2 is non-zero (a 68040/68060 machine) it first
- * zeroes VBR and turns off paging and all transparent translation, so
- * the image is entered with vectors at 0 and logical == physical
- * addresses exactly as a CPU reset would leave them.  Stock Kickstart
- * leaves the 68030 MMU disabled and vectors where the image can cope,
- * but on the '040 SetPatch's 68040.library sets up TTRs/root pointer for
- * cache control and moves VBR; left in place, an image that re-enables
- * the MMU under its own tables hangs once it does so.
- * The copy loop leaves d0 == 0, so it is the zero source for the movec
- * writes (encoded as .word, since the glue is assembled for the 68000).
+ * On a 68040/68060 (d2 != 0) it first pushes the copyback data cache out,
+ * turns the caches off, and clears paging, the transparent translation
+ * registers and VBR, so the copy and the image see logical == physical
+ * addresses with vectors at 0, as a CPU reset leaves them.  This has to
+ * come before the copy: a 68060.library pages with tables in fast RAM,
+ * and a copy to the base of fast RAM can overwrite them while the MMU
+ * still walks them.  The movec writes are encoded as .word, since the
+ * glue is assembled for the 68000.
  */
 extern const unsigned char amigaos_trampoline[];
 extern const unsigned char amigaos_trampoline_end[];
@@ -634,33 +632,34 @@ __asm__(
 "       .align  2\n"
 "       .globl  amigaos_trampoline\n"
 "amigaos_trampoline:\n"
-"       cmp.l   %a0,%a1\n"              /* a1 - a0 */
-"       bhi     2f\n"                   /* dst > src: copy high-to-low */
-"1:     move.l  (%a0)+,(%a1)+\n"        /* dst < src: copy low-to-high */
-"       subq.l  #4,%d0\n"
-"       bne     1b\n"
-"       bra     4f\n"
-"2:     add.l   %d0,%a0\n"              /* point one past the ends */
-"       add.l   %d0,%a1\n"
-"3:     move.l  -(%a0),-(%a1)\n"
-"       subq.l  #4,%d0\n"
-"       bne     3b\n"
-"4:     tst.l   %d2\n"                  /* d2 != 0: 68040/060 CPU teardown */
-"       beq     5f\n"                   /* d0 is 0 here: the movec source */
-"       .word   0xf4f8\n"               /* cpusha bc: push the copyback data */
-"                          \n"          /* cache to RAM + invalidate both, so */
-"                          \n"          /* the just-copied image is coherent */
-"       .word   0x4e7b,0x0002\n"        /* movec %d0,%cacr  (caches off) */
-"       .word   0x4e7b,0x0801\n"        /* movec %d0,%vbr   (vectors at 0) */
-"       .word   0x4e7b,0x0004\n"        /* movec %d0,%itt0  (transparent) */
-"       .word   0x4e7b,0x0005\n"        /* movec %d0,%itt1 */
-"       .word   0x4e7b,0x0006\n"        /* movec %d0,%dtt0 */
-"       .word   0x4e7b,0x0007\n"        /* movec %d0,%dtt1 */
-"       .word   0x4e7b,0x0003\n"        /* movec %d0,%tc    (paging off) */
+"       tst.l   %d2\n"
+"       beq     1f\n"
+"       moveq   #0,%d3\n"
+"       .word   0xf4f8\n"               /* cpusha bc */
 "       nop\n"
+"       .word   0x4e7b,0x3002\n"        /* movec %d3,%cacr */
+"       .word   0x4e7b,0x3003\n"        /* movec %d3,%tc */
+"       .word   0xf518\n"               /* pflusha */
+"       .word   0x4e7b,0x3004\n"        /* movec %d3,%itt0 */
+"       .word   0x4e7b,0x3005\n"        /* movec %d3,%itt1 */
+"       .word   0x4e7b,0x3006\n"        /* movec %d3,%dtt0 */
+"       .word   0x4e7b,0x3007\n"        /* movec %d3,%dtt1 */
+"       .word   0x4e7b,0x3801\n"        /* movec %d3,%vbr */
+"       nop\n"
+"1:     cmp.l   %a0,%a1\n"
+"       bhi     3f\n"                   /* dst > src: copy high-to-low */
+"2:     move.l  (%a0)+,(%a1)+\n"
+"       subq.l  #4,%d0\n"
+"       bne     2b\n"
+"       bra     5f\n"
+"3:     add.l   %d0,%a0\n"              /* point one past the ends */
+"       add.l   %d0,%a1\n"
+"4:     move.l  -(%a0),-(%a1)\n"
+"       subq.l  #4,%d0\n"
+"       bne     4b\n"
 "5:     move.w  #0x2700,%sr\n"          /* supervisor, all interrupts off */
-"       move.l  %d1,%sp\n"              /* image initial stack */
-"       jmp     (%a2)\n"                /* into the image */
+"       move.l  %d1,%sp\n"
+"       jmp     (%a2)\n"
 "       .globl  amigaos_trampoline_end\n"
 "amigaos_trampoline_end:\n"
 );
@@ -698,13 +697,9 @@ void amigaos_takeover_reloc(void *src, void *dst, unsigned long len,
 
     amigaos_disable();
     /*
-     * Push the staged image out to RAM.  On the 68030 (writethrough data
-     * cache) it is already there, so we disable the caches here and copy
-     * with them off.  On the 68040/68060 the data cache is copyback: we
-     * leave it enabled across the down-copy (so the destination writes
-     * stay coherent) and let the trampoline flush it with cpusha and turn
-     * it off just before the jump -- disabling it here would strand the
-     * still-dirty image and the copy would move stale RAM.
+     * Push the staged image out to RAM and copy with the caches off.  On
+     * the 68040/68060 the trampoline does both itself: the cpusha has to
+     * come after the last write from here.
      */
     amigaos_cacheclearu();                                   /* push to RAM */
     if (!mmu040) {
