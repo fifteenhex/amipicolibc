@@ -44,6 +44,15 @@ typedef long AmigaBPTR;             /* BCPL pointer (>>2), as dos returns */
 #define AMIGA_CACRF_ENABLE_I    0x0001
 #define AMIGA_CACRF_ENABLE_D    0x0100
 
+/*
+ * The version string AmigaOS's Version command, the Installer and file
+ * managers look for, e.g. AMIGA_VERSTAG("hello", "1.0", "14.11.2026");
+ * at file scope.  The date is dd.mm.yyyy, as AmigaOS 3.2 and later expect.
+ */
+#define AMIGA_VERSTAG(name, version, date)                              \
+    static const char amiga_verstag[] __attribute__((used)) =           \
+        "$VER: " name " " version " (" date ")"
+
 /* ---- generic AmigaOS primitives (see system.c) ---- */
 
 void *amigaos_execbase(void);           /* *(void **)4 */

@@ -29,6 +29,12 @@ If [amitools](https://github.com/cnvogelg/amitools)' `xdftool` is on your
 emulator or write it to real media. Without `xdftool` the build just skips
 it. `tools/mkbootadf.sh` packages any hunk the same way.
 
+## Version strings
+
+`AMIGA_VERSTAG("name", "1.0", "14.11.2026");` at file scope (from
+`amigaos.h`) gives the program the `$VER:` string that AmigaOS's `Version`
+command, the Installer and file managers read.
+
 ## Workbench icons
 
 With `libpng` on the build machine the build also emits
