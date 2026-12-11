@@ -33,7 +33,7 @@ it. `tools/mkbootadf.sh` packages any hunk the same way.
 
 `m68k-linux-gnu.txt` builds everything, picolibc too, with `-m68000`, so one
 binary runs on a 68000 through a 68060. The multiplies, divides and 64-bit
-shifts a 68000 does not have come from `nolibgcc/` (a submodule: the 68000
+shifts a 68000 does not have come from `subprojects/nolibgcc` (a submodule: the 68000
 part of [nolibgcc](https://github.com/fifteenhex/nolibgcc)), not
 libgcc: the cross compiler has no 68000 multilib, so its libgcc is 68020
 code, and a 68060 traps on its 64-bit `DIVU.L`/`MULU.L` (error `#8000003D`)

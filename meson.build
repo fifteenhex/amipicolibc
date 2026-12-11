@@ -37,18 +37,17 @@ amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
 
 # Built for a 68000 (the cross file says -m68000), a program needs helpers
 # for the multiplies, divides and 64-bit shifts a 68000 does not have.
-# They come from nolibgcc (a submodule, github fifteenhex/nolibgcc), not
-# libgcc: the toolchain's libgcc is its 68020 build, and its 64-bit divide
-# and multiply trap on a 68060 without 68060.library. The archive goes in amigaos_link_args, which
-# meson puts after every library, because picolibc's libc.a needs it and
-# an archive is searched once; amigaos_link_with has it too, so it is built
-# first. The link is partial (-r): elf2hunk resolves nothing.
-amigaos_nolibgcc = static_library('nolibgcc',
-    files('nolibgcc/m68k/mulsi3.c', 'nolibgcc/m68k/divsi3.c',
-          'nolibgcc/m68k/muldi3.c', 'nolibgcc/m68k/divdi3.c',
-          'nolibgcc/m68k/ashldi3.c', 'nolibgcc/m68k/lshrdi3.c',
-          'nolibgcc/m68k/ashrdi3.c'),
-    c_args: amigaos_c_args + [ '-m68000', '-O2', '-fomit-frame-pointer' ])
+# They come from nolibgcc (subprojects/nolibgcc, a submodule: github
+# fifteenhex/nolibgcc), not libgcc: the toolchain's libgcc is its 68020
+# build, and its 64-bit divide and multiply trap on a 68060 without
+# 68060.library. The archive goes in amigaos_link_args, which meson puts
+# after every library, because picolibc's libc.a needs it and an archive
+# is searched once; amigaos_link_with has it too, so it is built first.
+# The link is partial (-r): elf2hunk resolves nothing. A project using
+# amipicolibc as a subproject links subprojects/nolibgcc to this one's, as
+# it does picolibc and elf2hunk: meson looks for every subproject at the
+# top level.
+amigaos_nolibgcc = subproject('nolibgcc').get_variable('nolibgcc_lib')
 amigaos_link_args = [ '-nostdlib', '-r', amigaos_nolibgcc.full_path() ]
 
 subdir('amigaos')
