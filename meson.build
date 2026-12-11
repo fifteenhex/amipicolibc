@@ -35,5 +35,20 @@ endif
 # use for.  picolibc builds itself this way too.
 amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
 
+# Built for a 68000 (the cross file says -m68000), a program needs libgcc's
+# __mulsi3 and friends -- the assembler versions, 68000 instructions only --
+# for 32-bit multiply and divide, which a 68000 does not have. The link is
+# partial (-r): elf2hunk resolves nothing, so everything must be in.
+amigaos_libgcc = run_command(meson.get_compiler('c'), '-m68000',
+                             '-print-libgcc-file-name', check: true).stdout().strip()
+amigaos_link_args = [ '-nostdlib', '-r', amigaos_libgcc ]
+
 subdir('amigaos')
+
+# tools/check-060.sh ELF: fails if the program holds an integer instruction
+# a 68060 traps on without 68060.library -- a meson test() for a program
+# meant to run from a floppy boot. tools/mkadf.py writes a bootable 880K FFS
+# floppy with no other tools.
+amigaos_check060 = find_program('tools/check-060.sh')
+amigaos_mkadf = files('tools/mkadf.py')
 subdir('helloworld')
