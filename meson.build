@@ -37,7 +37,8 @@ amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
 
 # Built for a 68000 (the cross file says -m68000), a program needs helpers
 # for the multiplies, divides and 64-bit shifts a 68000 does not have.
-# They come from nolibgcc (nolibgcc/README.md), not libgcc: the toolchain's
+# They come from nolibgcc (a submodule, github fifteenhex/nolibgcc), not
+# libgcc: the toolchain's
 # libgcc is its 68020 build, and its 64-bit divide and multiply trap on a
 # 68060 without 68060.library. The archive goes in amigaos_link_args, which
 # meson puts after every library, because picolibc's libc.a needs it and
