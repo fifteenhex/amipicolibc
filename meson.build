@@ -35,15 +35,24 @@ endif
 # use for.  picolibc builds itself this way too.
 amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
 
-# Built for a 68000 (the cross file says -m68000), a program needs libgcc's
-# __mulsi3 and friends -- the assembler versions, 68000 instructions only --
-# for 32-bit multiply and divide, which a 68000 does not have. The link is
-# partial (-r): elf2hunk resolves nothing, so everything must be in.
-amigaos_libgcc = run_command(meson.get_compiler('c'), '-m68000',
-                             '-print-libgcc-file-name', check: true).stdout().strip()
-amigaos_link_args = [ '-nostdlib', '-r', amigaos_libgcc ]
+# Built for a 68000 (the cross file says -m68000), a program needs helpers
+# for the multiplies, divides and 64-bit shifts a 68000 does not have.
+# They come from nolibgcc (nolibgcc/README.md), not libgcc: the toolchain's
+# libgcc is its 68020 build, and its 64-bit divide and multiply trap on a
+# 68060 without 68060.library. The archive goes in amigaos_link_args, which
+# meson puts after every library, because picolibc's libc.a needs it and
+# an archive is searched once; amigaos_link_with has it too, so it is built
+# first. The link is partial (-r): elf2hunk resolves nothing.
+amigaos_nolibgcc = static_library('nolibgcc',
+    files('nolibgcc/m68k/mulsi3.c', 'nolibgcc/m68k/divsi3.c',
+          'nolibgcc/m68k/muldi3.c', 'nolibgcc/m68k/divdi3.c',
+          'nolibgcc/m68k/ashldi3.c', 'nolibgcc/m68k/lshrdi3.c',
+          'nolibgcc/m68k/ashrdi3.c'),
+    c_args: amigaos_c_args + [ '-m68000', '-O2', '-fomit-frame-pointer' ])
+amigaos_link_args = [ '-nostdlib', '-r', amigaos_nolibgcc.full_path() ]
 
 subdir('amigaos')
+amigaos_link_with = [ amigaos_glue, amigaos_nolibgcc ]
 
 # tools/check-060.sh ELF: fails if the program holds an integer instruction
 # a 68060 traps on without 68060.library -- a meson test() for a program

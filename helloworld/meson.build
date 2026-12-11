@@ -1,9 +1,9 @@
 helloworld_elf = executable('helloworld.elf',
-           [ amigaos_crt0, 'helloworld.c', amigaos_lib64 ],
+           [ amigaos_crt0, 'helloworld.c' ],
            c_args: amigaos_c_args + [ '-m68000' ],
            link_args: amigaos_link_args,
            include_directories: amigaos_inc,
-           link_with: amigaos_glue,
+           link_with: amigaos_link_with,
            dependencies: picolibc_dep)
 
 helloworld = custom_target('helloworld',
