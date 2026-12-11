@@ -47,7 +47,10 @@ amigaos_c_args = [ '-fno-stack-protector', '-U_FORTIFY_SOURCE' ]
 # amipicolibc as a subproject links subprojects/nolibgcc to this one's, as
 # it does picolibc and elf2hunk: meson looks for every subproject at the
 # top level.
-amigaos_nolibgcc = subproject('nolibgcc').get_variable('nolibgcc_lib')
+# No -mpcrel: an R_68K_PC16 between objects is a relocation elf2hunk
+# cannot put in a hunk.
+amigaos_nolibgcc = subproject('nolibgcc', default_options: [ 'm68k_pcrel=false' ]
+                             ).get_variable('nolibgcc_lib')
 amigaos_link_args = [ '-nostdlib', '-r', amigaos_nolibgcc.full_path() ]
 
 subdir('amigaos')
