@@ -1,9 +1,9 @@
 helloworld_elf = executable('helloworld.elf',
            [ amigaos_crt0, 'helloworld.c' ],
            c_args: amigaos_c_args + [ '-m68000' ],
-           link_args: [ '-nostdlib', '-r' ],
+           link_args: amigaos_link_args,
            include_directories: amigaos_inc,
-           link_with: amigaos_glue,
+           link_with: amigaos_link_with,
            dependencies: picolibc_dep)
 
 helloworld = custom_target('helloworld',
@@ -34,3 +34,7 @@ if xdftool.found()
                             '@INPUT0@', 'helloworld', '@OUTPUT@' ] + adf_icon_args,
                 build_by_default : true)
 endif
+
+# Nothing in it that a 68060 without 68060.library would trap on.
+test('helloworld-060', amigaos_check060,
+     args: [ helloworld_elf ])
